@@ -138,6 +138,79 @@ test("T-DOC-9: without node the event log keeps the node writer's privacy: a loo
   assert.equal(events(d).length, 1);
 });
 
+// A stat that behaves as GNU coreutils does: -c FORMAT works, and -f means "filesystem status", so
+// `stat -f %z F` prints a multi-line report for F and then fails on the file name "%z". Backed by the
+// host's BSD stat so the sizes and modes are real.
+function gnuStatBin() {
+  const bin = tmpDir();
+  const script = `#!/bin/sh
+case "$1" in
+  -c) [ -n "$FAKE_STAT_C_FAIL" ] && { echo "stat: cannot statx: No such file or directory" >&2; exit 1; }
+      fmt=$2; shift 2
+      case "$fmt" in %s) exec /usr/bin/stat -f %z "$@";; %a) exec /usr/bin/stat -f %Lp "$@";; esac
+      echo "stat: unsupported format" >&2; exit 1;;
+  -f) printf '  File: "%s"\\n    ID: 0 Namelen: 255 Type: ext2/ext3\\n' "$2"; echo "stat: cannot read file system information for '%z': No such file or directory" >&2; exit 1;;
+esac
+exec /usr/bin/stat "$@"
+`;
+  fs.writeFileSync(path.join(bin, "stat"), script, { mode: 0o755 });
+  return bin;
+}
+function runGnu(mode, input, stateDir, extraEnv = {}) {
+  const env = { PATH: `${gnuStatBin()}:/usr/bin:/bin`, HOME: tmpDir(), REVIEW_LOOP_NODE_CANDIDATES: "/nonexistent/node", REVIEW_LOOP_STATE_DIR: stateDir, ...extraEnv };
+  return spawnSync("/bin/sh", [SHIM, mode], { env, input: JSON.stringify(input), encoding: "utf8" });
+}
+
+test("T-DOC-9: without node, on a GNU stat, the state-dir mode, log rotation, log privacy and config size checks still work", () => {
+  const stop = { session_id: "s-1", stop_hook_active: false };
+  const loose = path.join(tmpDir(), "state");
+  fs.mkdirSync(loose);
+  fs.chmodSync(loose, 0o755);
+  const r1 = runGnu("stop", stop, loose);
+  assert.match(r1.stderr, /event log not writable \(state_dir_insecure\)/, "a loose state dir is refused");
+  assert.equal(r1.stderr.includes("arithmetic"), false, "no shell arithmetic error from a stat report");
+
+  const d = state();
+  const log = path.join(d, "events.jsonl");
+  fs.writeFileSync(log, "x".repeat(5 * 1024 * 1024 + 1), { mode: 0o644 });
+  const r2 = runGnu("stop", stop, d);
+  assert.equal(r2.stderr, "", "no not-writable warning");
+  assert.equal(fs.statSync(`${log}.1`).size, 5 * 1024 * 1024 + 1, "an over-5-MiB log is rotated");
+  assert.equal(events(d).length, 1);
+  assert.equal(fs.statSync(log).mode & 0o777, 0o600, "the fresh log is private");
+
+  const d2 = state();
+  const log2 = path.join(d2, "events.jsonl");
+  fs.writeFileSync(log2, "");
+  fs.chmodSync(log2, 0o644);
+  runGnu("stop", stop, d2);
+  assert.equal(fs.statSync(log2).mode & 0o777, 0o600, "a loose existing log is narrowed to 0600");
+
+  const cfg = path.join(tmpDir(), "config.json");
+  const advisory = { version: 1, preset: "advisory", codex: { model: null, effort: null }, rubricPath: null, events: { path: null } };
+  fs.writeFileSync(cfg, JSON.stringify(advisory));
+  const warned = runGnu("stop", stop, state(), { REVIEW_LOOP_CONFIG: cfg });
+  assert.deepEqual(Object.keys(JSON.parse(warned.stdout)), ["systemMessage"], "a small valid Advisory config is read");
+  fs.writeFileSync(cfg, JSON.stringify({ ...advisory, pad: "x".repeat(65537) }));
+  assert.match(runGnu("stop", stop, state(), { REVIEW_LOOP_CONFIG: cfg }).stdout, /"decision":"block"/, "an oversized config blocks");
+});
+
+test("T-DOC-9: without node, when a GNU stat -c fails, the filesystem report never reaches the shell's arithmetic: the fail-safe defaults apply", () => {
+  const stop = { session_id: "s-1", stop_hook_active: false };
+  const d = state();
+  const r = runGnu("stop", stop, d, { FAKE_STAT_C_FAIL: "1" });
+  assert.match(r.stdout, /"decision":"block"/, "the decision still goes out");
+  assert.equal(/arithmetic|expecting|syntax error/i.test(r.stderr), false, `no shell error: ${r.stderr}`);
+  assert.match(r.stderr, /event log not writable \(state_dir_insecure\)/, "an unreadable mode fails closed (777)");
+  assert.equal(fs.existsSync(path.join(d, "events.jsonl")), false, "nothing written when the mode cannot be read");
+
+  const cfg = path.join(tmpDir(), "config.json");
+  fs.writeFileSync(cfg, JSON.stringify({ version: 1, preset: "advisory", codex: { model: null, effort: null }, rubricPath: null, events: { path: null } }));
+  const c = runGnu("stop", stop, state(), { FAKE_STAT_C_FAIL: "1", REVIEW_LOOP_CONFIG: cfg });
+  assert.match(c.stdout, /"decision":"block"/, "an unreadable config size blocks (65537), never warns");
+  assert.equal(/arithmetic|expecting|syntax error/i.test(c.stderr), false, `no shell error: ${c.stderr}`);
+});
+
 test("T-DOC-9: without node the PR gates fail closed on every command, shell-escaped ones included; bad state dir → decision still emitted + one warning; hostile session id → null", () => {
   const d = state();
   const escaped = { session_id: "s-1", tool_name: "Bash", tool_input: { command: `${G} pr $'\\143reate' --title x` } };
