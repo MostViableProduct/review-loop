@@ -393,9 +393,10 @@ test("H1: the signal path asks ps about a pid alone only once a table read match
   fs.mkdirSync(bin, { recursive: true });
   const arm = path.join(bin, "arm");
   const calls = path.join(bin, "calls");
-  // Once armed, every ps call is logged. A 1.5 s gap between table reads (the seam), against the 3 s budget: the second
-  // read starts at about 1.6 s and a third would start at about 3.2 s, so it must never start. Slow ps sleeps instead
-  // ran into ps's own 2 s timeout on a slow runner.
+  // Once armed, every ps call is logged. A 1.5 s gap between table reads (the seam), against the 3 s budget: a third
+  // read would start no earlier than 3 s, so it must never start. The count is bounded, not exact: on a slow runner the
+  // first read and its recheck can use up the margin and the second read is not started either, which is within the
+  // budget, so only a third read (or none at all) is wrong. Slow ps sleeps instead ran into ps's own 2 s timeout.
   fs.writeFileSync(path.join(bin, "ps"), `#!/bin/sh\nif [ -e ${arm} ]; then echo "$*" >> ${calls}; fi\nexec /bin/ps "$@"\n`, { mode: 0o755 });
   const child = spawn(process.execPath, [ROUND, "run", "--kind", "spec", "--path", specRepo()], { env: { ...env, ...psSeam(bin), STUB_SLEEP_MS: "30000", REVIEW_LOOP_TEST_REAP_GAP_MS: "1500" }, stdio: "ignore" });
   try {
@@ -415,7 +416,7 @@ test("H1: the signal path asks ps about a pid alone only once a table read match
     const [b] = brokers();
     const tables = log.filter((l) => / -A /.test(` ${l} `));
     assert.deepEqual(log.filter((l) => !tables.includes(l)).map((l) => l.split(" ").slice(-2).join(" ")), [`-p ${b.pid}`], "one per-pid ps, for the matched broker, none for the 31 entries");
-    assert.equal(tables.length, 2, `two table reads fit the budget, a third never starts: ${JSON.stringify(log)}`);
+    assert.ok(tables.length >= 1 && tables.length <= 2, `at most two table reads fit the budget, a third never starts: ${JSON.stringify(log)}`);
     assert.ok(await until(() => !alive(b.pid), 5000), "the broker was reaped from the first read");
     assert.deepEqual(brokerLog(), ["sigterm"], "and nothing the extra entries named was signalled");
   } finally {
@@ -481,8 +482,10 @@ test("H1: on the signal path no table read starts past the budget when the gap b
   const arm = path.join(bin, "arm");
   const calls = path.join(bin, "calls");
   fs.writeFileSync(path.join(bin, "ps"), `#!/bin/sh\nif [ -e ${arm} ]; then echo "$*" >> ${calls}; fi\nexec /bin/ps "$@"\n`, { mode: 0o755 });
-  // A 2 s gap (the seam), against a 3 s budget: the second read starts at about 2 s, its gap ends at about 4 s.
-  const child = spawn(process.execPath, [ROUND, "run", "--kind", "spec", "--path", specRepo()], { env: { ...env, ...psSeam(bin), STUB_SLEEP_MS: "30000", REVIEW_LOOP_TEST_REAP_GAP_MS: "2000" }, stdio: "ignore" });
+  // A 5 s gap (the seam) is longer than the whole 3 s budget, so the gap before the second read ends past it however
+  // fast the first read was: only the first read starts. A shorter gap made the count depend on how long ps took
+  // (a slow runner's first read and recheck ate the margin, and the second read did not start either).
+  const child = spawn(process.execPath, [ROUND, "run", "--kind", "spec", "--path", specRepo()], { env: { ...env, ...psSeam(bin), STUB_SLEEP_MS: "30000", REVIEW_LOOP_TEST_REAP_GAP_MS: "5000" }, stdio: "ignore" });
   try {
     assert.ok(await until(() => fs.existsSync(env.BROKER_READY), 20_000), "the companion started its broker");
     assert.ok(await until(() => snapshots().length === 1, 5000));
@@ -491,7 +494,7 @@ test("H1: on the signal path no table read starts past the budget when the gap b
     child.kill("SIGTERM");
     assert.equal(await exited, "SIGTERM");
     const tables = fs.readFileSync(calls, "utf8").split("\n").filter((l) => / -A /.test(` ${l} `));
-    assert.equal(tables.length, 2, `the third read, due after the budget, never starts: ${JSON.stringify(tables)}`);
+    assert.equal(tables.length, 1, `the second read, due after the budget, never starts: ${JSON.stringify(tables)}`);
   } finally {
     if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
   }
