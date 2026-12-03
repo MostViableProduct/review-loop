@@ -462,6 +462,7 @@ test("sabotage.mjs: an unknown --only id or argument is a usage error (exit 2) a
 });
 
 // Spec "Required sabotage rows" (value triage): each is a gate whose test must be proven able to fail.
+// #41 retired the rows that only guard docs text (SKILL.md, README, spec notes) from both lists; the specs still name them, but their tests keep running in `npm test`.
 const VALUE_TRIAGE_IDS = [
   "value-trailer-last-line", "classify-critical-first", "classify-accepted-risk", "classify-money-data-security", "classify-repeat-class",
   "classify-realistic", "classify-trusted-actor", "classify-theoretical-floor", "classify-rule-order", "classify-class-dimension",
@@ -469,11 +470,11 @@ const VALUE_TRIAGE_IDS = [
   "context-delimiters", "context-focus-block", "accepted-risk-scope", "class-disposition", "dispute-advisory-guard", "record-hydration",
   "value-page-threshold", "value-page-blocking-reset", "context-fresh-base", "event-histograms", "value-page-continue", "value-counter-more",
   "page-context-stale", "push-context", "definitions-complete", "definitions-generated", "record-triage-closed", "record-classes-closed",
-  "skill-advisory", "prverify-context", "event-unscored-nulls", "unvalued-count", "calibration-fixture"
+  "prverify-context", "event-unscored-nulls", "unvalued-count", "calibration-fixture"
 ];
 
 test("every value-triage sabotage the spec requires is a registry row", () => {
-  assert.equal(new Set(VALUE_TRIAGE_IDS).size, 39);
+  assert.equal(new Set(VALUE_TRIAGE_IDS).size, 38);
   const ids = new Set(SABOTAGES.map((s) => s.id));
   assert.deepEqual(VALUE_TRIAGE_IDS.filter((id) => !ids.has(id)), []);
 });
@@ -482,12 +483,11 @@ test("every value-triage sabotage the spec requires is a registry row", () => {
 const V1_2_IDS = [
   "classify-real-path-low", "history-why-fold", "history-fold-old-reader", "advisory-cap-slice", "advisory-cap-blocking", "advisory-cap-order",
   "advisory-cap-accepted-risk-exempt", "advisory-cap-representative", "advisory-cap-first-row", "event-advisory-omitted", "event-partition",
-  "event-distinct-source", "real-path-low-before-accepted-risk", "report-index-preserved", "advisory-cap-class-memory", "pass-survives-upgrade", "skill-omission-pass-path", "retention-doc-stale",
-  "retention-readme-stale", "retention-outcome-note-moved", "retention-nonneg-note-moved"
+  "event-distinct-source", "real-path-low-before-accepted-risk", "report-index-preserved", "advisory-cap-class-memory", "pass-survives-upgrade"
 ];
 
 test("every 1.2.0 sabotage the spec requires is a registry row", () => {
-  assert.equal(new Set(V1_2_IDS).size, 21);
+  assert.equal(new Set(V1_2_IDS).size, 16);
   const ids = new Set(SABOTAGES.map((s) => s.id));
   assert.deepEqual(V1_2_IDS.filter((id) => !ids.has(id)), []);
 });
