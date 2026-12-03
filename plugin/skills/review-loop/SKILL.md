@@ -73,7 +73,7 @@ $RR decide --key <key> --option <id>      # ids: continue | more | accept | stop
 ```
 
 - `continue` = Continue until 9.2 (uncapped; pages again on a 3-round stall or 20 rounds later).
-- `more` = 10 more rounds. `accept`/`override`/`waive` are logged overrides. `stop` = the user takes over.
+- `more` = N more rounds (N is the label's number: 10 unless the user set `checkpoint`). `accept`/`override`/`waive` are logged overrides. `stop` = the user takes over.
 - `diminishing_returns` (exit 21): two failing rounds in a row where only plausible, lower-stakes findings blocked.
   Show the triage table from `awaiting.detail.rounds` first (per round: blocking, advisory and unvalued counts, and
   the blocking findings' likelihoods), then offer `awaiting.options` in order, with none marked recommended. Its
@@ -116,8 +116,8 @@ Hooks enforce it: the Stop gate blocks while a changed artifact is unreviewed, a
 creation until the exact PR diff has passed. When a hook reports a pending artifact, use this skill. Run the
 loop on a spec or plan **before** presenting it and asking for "go".
 
-- First checkpoint at **10 rounds**: page the user (PushNotification + question) with
-  Continue until 9.2 / 10 more rounds / Accept current score / Stop.
+- First checkpoint at **10 rounds** (or the user's `review-loop config set checkpoint <n>`): page the user
+  (PushNotification + question) with Continue until 9.2 / N more rounds / Accept current score / Stop.
 - After two failing rounds in a row where only plausible, lower-stakes findings blocked, page
   `diminishing_returns`: keep fixing, accept or stop, with none recommended.
 - Otherwise page the user **only** when human judgment is required (a product or security decision, a finding

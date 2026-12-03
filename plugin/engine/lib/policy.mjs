@@ -1,4 +1,5 @@
 // Pure round/checkpoint/dispute logic. No I/O, so every paging path is unit-testable without Codex.
+import { DEFAULT_CHECKPOINT_ROUNDS } from "./config.mjs";
 import { ReviewLoopError } from "./errors.mjs";
 import { parseDimensionTag } from "./scoring.mjs";
 import { classKey } from "./value.mjs";
@@ -48,8 +49,19 @@ const PAGE_LABELS = Object.freeze({
   diminishing_returns: Object.freeze({ accept: "Accept (logged override)", continue: "Keep fixing (the round limit stays)" })
 });
 
-/** @param {string} reason @param {string} option */
-export function optionLabel(reason, option) {
+/**
+ * The rounds a loop runs before each checkpoint page: the interval its record was started with, else the default
+ * (a record from before `checkpointRounds` existed has none, and keeps 10).
+ * @param {{ meta?: Record<string, unknown> }} rec
+ */
+export function checkpointRoundsFor(rec) {
+  const n = rec.meta?.checkpointRounds;
+  return typeof n === "number" ? n : DEFAULT_CHECKPOINT_ROUNDS;
+}
+
+/** @param {string} reason @param {string} option @param {number} [rounds] the loop's checkpoint interval, for "more" */
+export function optionLabel(reason, option, rounds = DEFAULT_CHECKPOINT_ROUNDS) {
+  if (option === "more") return `${rounds} more rounds`;
   const page = /** @type {Readonly<Record<string, Readonly<Record<string, string>>>>} */ (PAGE_LABELS)[reason];
   return page?.[option] ?? OPTION_LABELS[/** @type {keyof typeof OPTION_LABELS} */ (option)] ?? option;
 }
@@ -99,15 +111,17 @@ export function sameFinding(a, b) {
  * @param {ReturnType<typeof import("./state.mjs").newRecord>} rec
  * @param {string} fingerprint
  * @param {string} context the current contextDigest
+ * @param {number} [rounds] the config's checkpoint interval; the new loop keeps it for its "more" answers too
  */
-export function resetIfNewLoop(rec, fingerprint, context) {
+export function resetIfNewLoop(rec, fingerprint, context, rounds = DEFAULT_CHECKPOINT_ROUNDS) {
   const terminal = rec.status === "passed" || rec.status === "overridden" || rec.status === "stopped";
   if (terminal && (rec.reviewedFingerprint !== fingerprint || rec.reviewedContext !== context)) {
+    rec.meta = { ...rec.meta, checkpointRounds: rounds };
     Object.assign(rec, {
       status: "pending",
       round: 0,
       mode: "capped",
-      nextCheckpoint: 10,
+      nextCheckpoint: rounds,
       uncappedStart: null,
       bestSumTenths: null,
       sinceImprovement: 0,
@@ -269,7 +283,7 @@ export function applyDecision(rec, option, currentFingerprint, currentContext) {
     }
     case "more":
       rec.mode = "capped";
-      rec.nextCheckpoint = rec.round + 10;
+      rec.nextCheckpoint = rec.round + checkpointRoundsFor(rec);
       rec.sinceValue = 0;
       rec.status = "needs_fixes";
       break;

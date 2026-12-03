@@ -5,6 +5,7 @@ import { ReviewLoopError } from "./errors.mjs";
 import { atomicWriteJson, readJsonValidated, isObject, sha256hex, assertNoLinkedParent } from "./fsutil.mjs";
 import { stateRoot, stateSubdir } from "./paths.mjs";
 import { emitEvent } from "./events.mjs";
+import { DEFAULT_CHECKPOINT_ROUNDS, isCheckpointRounds } from "./config.mjs";
 import { OPTIONS, CLASS_CAP } from "./policy.mjs";
 import { DIMENSIONS } from "./scoring.mjs";
 import { LIKELIHOODS, HISTORY_WHYS, classKey } from "./value.mjs";
@@ -150,6 +151,7 @@ export function isRecord(v) {
     (v.lastError === null || (isObject(v.lastError) && typeof v.lastError.code === "string")) &&
     isObject(v.meta) &&
     (v.meta.projectRoot === undefined || typeof v.meta.projectRoot === "string") &&
+    (v.meta.checkpointRounds === undefined || isCheckpointRounds(v.meta.checkpointRounds)) &&
     (v.meta.codex === undefined ||
       (isObject(v.meta.codex) && isStrOrNull(v.meta.codex.model) && isStrOrNull(v.meta.codex.effort) && isStrOrNull(v.meta.codex.source))) &&
     isStrOrNull(v.fingerprint) &&
@@ -185,7 +187,10 @@ function isAwaiting(/** @type {unknown} */ a) {
   );
 }
 
-/** @param {Identity} identity @param {Record<string, unknown>} [meta] */
+/**
+ * `meta.checkpointRounds` (the config's interval, 1–50) sets the first checkpoint; without it a loop checkpoints at 10.
+ * @param {Identity} identity @param {Record<string, unknown>} [meta]
+ */
 export function newRecord(identity, meta = {}) {
   return {
     v: 1,
@@ -193,7 +198,7 @@ export function newRecord(identity, meta = {}) {
     status: "pending",
     round: 0,
     mode: "capped",
-    nextCheckpoint: 10,
+    nextCheckpoint: isCheckpointRounds(meta.checkpointRounds) ? meta.checkpointRounds : DEFAULT_CHECKPOINT_ROUNDS,
     uncappedStart: null,
     bestSumTenths: null,
     sinceImprovement: 0,

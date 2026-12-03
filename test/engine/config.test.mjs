@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { tmpDir } from "./helpers.mjs";
-import { configPath, readConfig, writeConfig, defaultConfig, isConfig, EFFORTS, assertConfigDir } from "../../plugin/engine/lib/config.mjs";
+import { configPath, readConfig, writeConfig, defaultConfig, isConfig, checkpointRoundsOf, EFFORTS, assertConfigDir } from "../../plugin/engine/lib/config.mjs";
 
 /** @template T @param {Record<string, string | undefined>} vars @param {() => T} fn @returns {T} */
 function withEnv(vars, fn) {
@@ -138,6 +138,19 @@ test("isConfig: validates by value (T-CFG-5)", () => {
   assert.equal(isConfig({ ...ok, rubricPath: "rel/path.md" }), false);
   assert.equal(isConfig({ ...ok, events: { path: "rel.jsonl" } }), false);
   assert.equal(isConfig({ ...ok, codex: { model: "gpt-6-luna", effort: "high" } }), true);
+});
+
+test("checkpointRounds: optional, a whole number 1 to 50", () => {
+  const ok = defaultConfig();
+  assert.equal(isConfig(ok), true, "a config written before the field existed is still valid");
+  assert.equal(checkpointRoundsOf(ok), 10);
+  for (const n of [1, 3, 10, 50]) {
+    assert.equal(isConfig({ ...ok, checkpointRounds: n }), true, String(n));
+    assert.equal(checkpointRoundsOf({ ...ok, checkpointRounds: n }), n);
+  }
+  for (const bad of [0, -1, 51, 2.5, "3", null, Number.NaN, Number.POSITIVE_INFINITY, [3]]) {
+    assert.equal(isConfig({ ...ok, checkpointRounds: bad }), false, JSON.stringify(bad));
+  }
 });
 
 test("EFFORTS matches probe P2; none accepted, unknown rejected", () => {

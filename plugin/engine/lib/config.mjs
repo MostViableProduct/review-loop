@@ -9,10 +9,14 @@ export { PRESET_NAMES };
 export const MODEL_RE = /^[A-Za-z0-9._:/-]{1,64}$/;
 export const EFFORTS = Object.freeze(["none", "minimal", "low", "medium", "high", "xhigh"]);
 export const CONFIG_MAX_BYTES = 64 * 1024;
+/** Rounds before a loop's first checkpoint page, and per "more" answer; the config's `checkpointRounds` overrides it. */
+export const DEFAULT_CHECKPOINT_ROUNDS = 10;
+export const MAX_CHECKPOINT_ROUNDS = 50;
 
 /**
  * @typedef {{ version: 1, preset: "default" | "balanced" | "advisory", codex: { model: string | null, effort: string | null },
- *   rubricPath: string | null, events: { path: string | null } }} Config
+ *   rubricPath: string | null, events: { path: string | null }, checkpointRounds?: number }} Config
+ * `checkpointRounds` is absent until `config set checkpoint <n>`, so a config written before it existed stays valid.
  */
 
 /** @returns {Config} */
@@ -51,6 +55,12 @@ const nullOr = (v, ok) => v === null || ok(v);
 /** @param {unknown} p */
 const absPath = (p) => typeof p === "string" && path.isAbsolute(p);
 
+/** @param {unknown} n @returns {n is number} */
+export const isCheckpointRounds = (n) => typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= MAX_CHECKPOINT_ROUNDS;
+
+/** @param {Config} config the rounds before a new loop's first checkpoint page */
+export const checkpointRoundsOf = (config) => config.checkpointRounds ?? DEFAULT_CHECKPOINT_ROUNDS;
+
 /** @param {unknown} v @returns {v is Config} */
 export function isConfig(v) {
   if (!isObject(v) || v.version !== 1 || typeof v.preset !== "string" || !PRESET_NAMES.includes(v.preset)) return false;
@@ -59,7 +69,8 @@ export function isConfig(v) {
     nullOr(v.codex.model, (m) => typeof m === "string" && MODEL_RE.test(m)) &&
     nullOr(v.codex.effort, (e) => typeof e === "string" && EFFORTS.includes(e)) &&
     nullOr(v.rubricPath, absPath) &&
-    nullOr(v.events.path, absPath)
+    nullOr(v.events.path, absPath) &&
+    (v.checkpointRounds === undefined || isCheckpointRounds(v.checkpointRounds))
   );
 }
 

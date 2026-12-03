@@ -52,8 +52,8 @@ comes with the command that fixes it.
 
 Claude asks you, with a notification and a question, only when:
 
-- 10 rounds have run without passing. You choose: keep going until 9.2, run 10 more rounds, accept the current
-  score, or stop.
+- 10 rounds have run without passing (or the number you set with `review-loop config set checkpoint <n>`, 1 to 50).
+  You choose: keep going until 9.2, run that many more rounds, accept the current score, or stop.
 - Scores stop improving, or Claude and Codex disagree about a finding twice.
 - Two rounds in a row failed only on plausible, lower-stakes findings. You choose: keep fixing, accept, or stop.
 - A finding needs a product or security decision.
@@ -77,7 +77,7 @@ Claude asks you, with a notification and a question, only when:
 | round | one Codex review of one artifact |
 | dimension | one of the 11 qualities Codex scores |
 | page | a notification plus a question, when Claude needs your decision |
-| checkpoint | the page after 10 rounds without passing |
+| checkpoint | the page after 10 rounds without passing (`config set checkpoint <n>` changes the 10) |
 | preset | how strictly review-loop stops Claude (below) |
 | kill switch | a way to turn review off on purpose (below) |
 | pin | review-loop's record of the Codex plugin it trusts; a change to that plugin needs your OK |
@@ -124,7 +124,9 @@ is ignored, and one created during a session takes effect only from the next ses
 ## Cost and privacy
 
 - Every round is a real Codex run, billed to **your** OpenAI or ChatGPT account. The checkpoint after 10
-  rounds is your spending limit: Claude can't run more without asking you.
+  rounds is your spending limit: Claude can't run more without asking you. You can lower or raise the 10 with
+  `review-loop config set checkpoint <n>`; a loop keeps the interval it started with, and a change applies to the
+  next loop on an artifact.
 - `setup` runs one review to prove the install works. `setup --skip-live-check` and `doctor` spend nothing;
   `doctor --live` runs one review.
 - Reviews send the changed files and some repo context to OpenAI, **under your account**.
@@ -156,7 +158,7 @@ Every code, with its fix: [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 | `review-loop setup` | guided install; safe to re-run |
 | `review-loop doctor [--live]` | checks everything and changes nothing; `--live` also runs one real (billed) review |
 | `review-loop config show` | shows your settings |
-| `review-loop config set <key> <value>` | changes a setting: `preset`, `model`, `effort`, `rubric` or `events.path` |
+| `review-loop config set <key> <value>` | changes a setting: `preset`, `model`, `effort`, `rubric`, `events.path` or `checkpoint` |
 | `review-loop update` | updates the Claude Code plugin after `brew upgrade review-loop`, then runs `doctor` |
 | `review-loop uninstall` | removes the plugin, its approval rules and its settings; asks whether to keep your review history |
 | `review-loop migrate [--rollback]` | moves a hand-installed review loop to the plugin, or undoes that |
