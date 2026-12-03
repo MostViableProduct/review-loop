@@ -28,19 +28,30 @@ most-confused neighbor so a finding lands in exactly one dimension.
   defined-but-never-emitted signal is still an Observability gap; trust in the
   evidence itself (→ Verifiability).
 - **Verifiability** — the strength of evidence behind every quality claim:
-  every load-bearing behavior has a mechanical check PROVEN able to fail
-  (sabotage-tested: broken on purpose, went red, restored green); tests exercise
-  the production call path, not an injection shortcut the real call site doesn't
-  perform; no vacuous assertion counts as coverage. A green gate that has never
-  been red is an unverified claim, not evidence. *Not:* whether the logic is
-  right (→ Correctness) or whether runtime signals are emitted (→ Observability)
-  — this is whether the REVIEW can trust its inputs without a human spot-check.
+  every load-bearing behavior has a mechanical check that can fail; tests
+  exercise the production call path, not an injection shortcut the real call
+  site doesn't perform; no vacuous assertion counts as coverage. Sabotage
+  evidence (broken on purpose, went red, restored green) is REQUIRED for checks
+  that can pass for the wrong reason: concurrency and lock order, clock and time
+  zone, idempotency and dedupe, money movement, auth, permission and privacy
+  scope, and any check whose seam is stubbed or mocked. Such a gate never proven
+  red is an unverified claim, not evidence. A deterministic static check that
+  asserts its own positive control (for example "matched >= N sites"), a
+  type-enforced change, a UI class, copy or layout assertion, and a config or
+  docs text check need NO sabotage, unless the check also guards a listed
+  high-risk behavior (a type-enforced permission check still needs it).
+  *Not:* whether the logic is right
+  (→ Correctness) or whether runtime signals are emitted (→ Observability);
+  asking for sabotage on a low-risk gate (→ Efficiency) — this is whether the
+  REVIEW can trust its inputs without a human spot-check.
 - **Efficiency** — no work or spend the task doesn't require: nothing done twice,
   eagerly, or redundantly (duplicate fetches, recomputation, accidental
   client+server duplication), and cost is proportionate to the outcome — known
   operating/capital expenditure (per-call $, infra tier, storage) is justified.
-  *Not:* how heavy the necessary work is on the hot path (→ Performance); the
-  cost of absorbing future change (→ Maintainability); a parallel implementation
+  Demanding sabotage evidence on a low-risk, self-controlled gate (see
+  Verifiability) is itself wasted work and belongs here. *Not:* a high-risk
+  gate that lacks sabotage evidence (→ Verifiability); how heavy the necessary
+  work is on the hot path (→ Performance); the cost of absorbing future change (→ Maintainability); a parallel implementation
   of a capability that exists elsewhere in the system (→ Coherence).
 - **Performance** — cost of the necessary work as the USER perceives it on hot
   paths: latency, round-trips, query shape (N+1), payload/bundle size, memory;

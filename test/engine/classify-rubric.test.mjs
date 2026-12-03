@@ -39,6 +39,30 @@ test("the bundled default rubric names all 11 dimensions", () => {
   for (const d of DIMENSIONS) assert.ok(section.includes(`**${d}**`), d);
 });
 
+test("the rubric tiers sabotage evidence by risk and routes over-asking to Efficiency", () => {
+  const saved = process.env.REVIEW_LOOP_CONFIG;
+  process.env.REVIEW_LOOP_CONFIG = path.join(tmpDir(), "none.json");
+  let flat;
+  try {
+    flat = loadRubricSection().replace(/\s+/g, " ");
+  } finally {
+    if (saved === undefined) delete process.env.REVIEW_LOOP_CONFIG;
+    else process.env.REVIEW_LOOP_CONFIG = saved;
+  }
+  for (const rule of [
+    "Sabotage evidence (broken on purpose, went red, restored green) is REQUIRED for checks that can pass for the wrong reason: concurrency and lock order, clock and time zone, idempotency and dedupe, money movement, auth, permission and privacy scope, and any check whose seam is stubbed or mocked.",
+    "Such a gate never proven red is an unverified claim, not evidence.",
+    'A deterministic static check that asserts its own positive control (for example "matched >= N sites"), a type-enforced change, a UI class, copy or layout assertion, and a config or docs text check need NO sabotage,',
+    "unless the check also guards a listed high-risk behavior (a type-enforced permission check still needs it).",
+    "asking for sabotage on a low-risk gate (→ Efficiency)",
+    "Demanding sabotage evidence on a low-risk, self-controlled gate (see Verifiability) is itself wasted work and belongs here.",
+    "a high-risk gate that lacks sabotage evidence (→ Verifiability)"
+  ]) {
+    assert.ok(flat.includes(rule), rule);
+  }
+  assert.doesNotMatch(flat, /every load-bearing behavior has a mechanical check PROVEN/);
+});
+
 test("rubric fails closed when a dimension disappears from the rules file", () => {
   const d = tmpDir();
   const file = path.join(d, "rules.md");
