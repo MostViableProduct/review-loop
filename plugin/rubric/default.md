@@ -38,7 +38,9 @@ most-confused neighbor so a finding lands in exactly one dimension.
   red is an unverified claim, not evidence. A deterministic static check that
   asserts its own positive control (for example "matched >= N sites"), a
   type-enforced change, a UI class, copy or layout assertion, and a config or
-  docs text check need NO sabotage. *Not:* whether the logic is right
+  docs text check need NO sabotage, unless the check also guards a listed
+  high-risk behavior (a type-enforced permission check still needs it).
+  *Not:* whether the logic is right
   (→ Correctness) or whether runtime signals are emitted (→ Observability);
   asking for sabotage on a low-risk gate (→ Efficiency) — this is whether the
   REVIEW can trust its inputs without a human spot-check.

@@ -52,7 +52,8 @@ test("the rubric tiers sabotage evidence by risk and routes over-asking to Effic
   for (const rule of [
     "Sabotage evidence (broken on purpose, went red, restored green) is REQUIRED for checks that can pass for the wrong reason: concurrency and lock order, clock and time zone, idempotency and dedupe, money movement, auth, permission and privacy scope, and any check whose seam is stubbed or mocked.",
     "Such a gate never proven red is an unverified claim, not evidence.",
-    'A deterministic static check that asserts its own positive control (for example "matched >= N sites"), a type-enforced change, a UI class, copy or layout assertion, and a config or docs text check need NO sabotage.',
+    'A deterministic static check that asserts its own positive control (for example "matched >= N sites"), a type-enforced change, a UI class, copy or layout assertion, and a config or docs text check need NO sabotage,',
+    "unless the check also guards a listed high-risk behavior (a type-enforced permission check still needs it).",
     "asking for sabotage on a low-risk gate (→ Efficiency)",
     "Demanding sabotage evidence on a low-risk, self-controlled gate (see Verifiability) is itself wasted work and belongs here.",
     "a high-risk gate that lacks sabotage evidence (→ Verifiability)"
