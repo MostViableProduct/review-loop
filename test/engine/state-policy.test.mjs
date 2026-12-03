@@ -455,6 +455,60 @@ test("markers are one file per identity", () => {
   assert.equal(ms[0].session, "s2");
 });
 
+test("checkpointRounds: a loop pages at its own interval, and 'more' adds that interval", () => {
+  const r = newRecord(ID, { checkpointRounds: 3 });
+  assert.equal(r.nextCheckpoint, 3);
+  assert.equal(round(r, [low()]), EXIT.NEEDS_FIXES);
+  assert.equal(round(r, [low()]), EXIT.NEEDS_FIXES);
+  assert.equal(round(r, [low()]), EXIT.CHECKPOINT, "round 3 pages, not round 10");
+  assert.equal(r.awaiting?.detail?.round, 3);
+  applyDecision(r, "more", "fp", "default");
+  assert.equal(r.nextCheckpoint, 6, "3 more rounds, not 10");
+  assert.equal(round(r, [low()]), EXIT.NEEDS_FIXES);
+  assert.equal(round(r, [low()]), EXIT.NEEDS_FIXES);
+  assert.equal(round(r, [low()]), EXIT.CHECKPOINT);
+  assert.equal(r.round, 6);
+});
+
+test("checkpointRounds: absent means 10, for a new record and for one written before the field existed", () => {
+  assert.equal(newRecord(ID).nextCheckpoint, 10);
+  assert.equal(newRecord(ID, { checkpointRounds: 0 }).nextCheckpoint, 10, "an out-of-range interval is never trusted");
+  const old = newRecord(ID);
+  old.round = 4;
+  old.awaiting = { reason: "checkpoint", options: ["continue", "more", "accept", "stop"], detail: { round: 4 } };
+  old.status = "awaiting_human";
+  applyDecision(old, "more", "fp", "default");
+  assert.equal(old.nextCheckpoint, 14, "a record with no interval keeps 10 per 'more'");
+});
+
+test("checkpointRounds: a new loop after a terminal outcome takes the config's current interval", () => {
+  const r = newRecord(ID);
+  assert.equal(round(r, [], "fp1"), EXIT.PASS);
+  assert.equal(resetIfNewLoop(r, "fp2", "default", 3), true);
+  assert.equal(r.nextCheckpoint, 3);
+  assert.equal(r.meta.checkpointRounds, 3, "kept on the record so 'more' uses it even if the config changes mid-loop");
+  assert.equal(resetIfNewLoop(r, "fp2", "default", 7), false, "a loop in progress never changes interval");
+  assert.equal(r.nextCheckpoint, 3);
+});
+
+test("the 'more' option names the loop's interval", () => {
+  assert.equal(optionLabel("checkpoint", "more"), "10 more rounds");
+  assert.equal(optionLabel("checkpoint", "more", 3), "3 more rounds");
+  assert.equal(optionLabel("checkpoint", "stop", 3), "Stop — I'll take over", "only 'more' depends on the interval");
+});
+
+test("a record's meta.checkpointRounds is validated on read", () => {
+  const r = newRecord(ID, { checkpointRounds: 3 });
+  writeRecord(r);
+  assert.equal(readRecord(identityKey(ID))?.meta.checkpointRounds, 3);
+  const file = path.join(stateRoot(), "records", `${identityKey(ID)}.json`);
+  for (const bad of [0, 51, 2.5, "3", null]) {
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), meta: { checkpointRounds: bad } }));
+    assert.equal(readRecord(identityKey(ID)), null, `meta.checkpointRounds ${JSON.stringify(bad)} is quarantined, not trusted`);
+    writeRecord(r);
+  }
+});
+
 test("pass: sets reviewedFingerprint and exits 0", () => {
   const r = newRecord(ID);
   assert.equal(round(r, [], "fp1"), EXIT.PASS);

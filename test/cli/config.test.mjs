@@ -47,6 +47,36 @@ test("set writes each key and inherit/default resets it", async () => {
   assert.deepEqual(stored(), { version: 1, preset: "default", codex: { model: null, effort: null }, rubricPath: null, events: { path: null } });
 });
 
+test("set checkpoint stores the rounds, show reports it, and default removes the key", async () => {
+  sandbox();
+  assert.equal(await main(["config", "set", "checkpoint", "3"], io()), 0);
+  assert.deepEqual(stored(), { version: 1, preset: "default", codex: { model: null, effort: null }, rubricPath: null, events: { path: null }, checkpointRounds: 3 });
+  const o = io();
+  assert.equal(await main(["config", "show", "--json"], o), 0);
+  const shown = JSON.parse(o.outs.join(""));
+  assert.equal(shown.checkpointRounds, 3);
+  assert.equal(shown.sources.checkpoint, "config");
+  const text = io();
+  assert.equal(await main(["config", "show"], text), 0);
+  assert.match(text.lines.join(""), /checkpoint: after 3 rounds without passing \(set in config\)/);
+  assert.equal(await main(["config", "set", "checkpoint", "default"], io()), 0);
+  assert.equal("checkpointRounds" in stored(), false, "default means absent, so the file matches one from before the field");
+  const back = io();
+  assert.equal(await main(["config", "show"], back), 0);
+  assert.match(back.lines.join(""), /checkpoint: after 10 rounds without passing\n/);
+});
+
+test("set checkpoint refuses anything but a whole number of rounds 1 to 50, changing nothing", async () => {
+  sandbox();
+  assert.equal(await main(["config", "set", "checkpoint", "4"], io()), 0);
+  for (const bad of ["0", "51", "-1", "2.5", "three", "1e1", " 3", "03x", "9999"]) {
+    const e = io();
+    assert.equal(await main(["config", "set", "checkpoint", bad], e), 2, bad);
+    assert.match(e.lines.join(""), /invalid value for checkpoint: a whole number of rounds, 1 to 50, or default/, bad);
+    assert.equal(stored().checkpointRounds, 4, `${bad} left the stored value alone`);
+  }
+});
+
 test("set rejects bad input without writing", async () => {
   sandbox();
   assert.equal(await main(["config", "set", "preset", "yolo"], io()), 2);

@@ -7,7 +7,7 @@ import { parseArgs } from "node:util";
 import { ReviewLoopError, errorCode } from "./lib/errors.mjs";
 import { emitEvent } from "./lib/events.mjs";
 import { effectiveCodex } from "./lib/codexcfg.mjs";
-import { readConfig } from "./lib/config.mjs";
+import { checkpointRoundsOf, readConfig } from "./lib/config.mjs";
 import { sha256hex } from "./lib/fsutil.mjs";
 import {
   identityKey,
@@ -24,7 +24,7 @@ import {
   stateSubdir,
   assertKey
 } from "./lib/state.mjs";
-import { EXIT, optionLabel, updateClasses, refreshDispositions, applyRoundResult, applyDecision, awaitHuman, resetIfNewLoop, withoutWaived, exitForAwaiting, sameFinding } from "./lib/policy.mjs";
+import { EXIT, checkpointRoundsFor, optionLabel, updateClasses, refreshDispositions, applyRoundResult, applyDecision, awaitHuman, resetIfNewLoop, withoutWaived, exitForAwaiting, sameFinding } from "./lib/policy.mjs";
 import { parseValue, classify, triageCounts, classKey, selectReported } from "./lib/value.mjs";
 import { scoreFindings, parseDimensionTag } from "./lib/scoring.mjs";
 import { verifyPin, verifyUsage, runCompanion, parseCompanionOutput, companionFailureText, writePin, pinFile, installedTreeDigest, snapshotVerified, stopCompanionBroker, sweepStaleSnapshots, afterSnapshotSecond, countOrphanBrokers, stopOrphan, STOP_DEADLINE_MS, SWEEP_MANUAL_DEADLINE_MS, SNAPSHOT_NAME, sweepEventData } from "./lib/pin.mjs";
@@ -103,7 +103,7 @@ function clearMarker(key, identity) {
 function awaitingView(rec) {
   if (!rec.awaiting) return null;
   const options = /** @type {string[]} */ (rec.awaiting.options ?? []);
-  return { reason: rec.awaiting.reason, detail: rec.awaiting.detail ?? {}, options: options.map((id) => ({ id, label: optionLabel(rec.awaiting?.reason ?? "", id) })) };
+  return { reason: rec.awaiting.reason, detail: rec.awaiting.detail ?? {}, options: options.map((id) => ({ id, label: optionLabel(rec.awaiting?.reason ?? "", id, checkpointRoundsFor(rec)) })) };
 }
 
 /**
@@ -174,7 +174,8 @@ async function cmdRun(v) {
   } catch (err) {
     return out({ ...base, status: "busy", error: { code: errorCode(err), message: /** @type {Error} */ (err).message, retryable: true } }, EXIT.BUSY);
   }
-  let rec = readRecord(key) ?? newRecord(identity, { projectRoot });
+  const checkpointRounds = checkpointRoundsOf(readConfig().config);
+  let rec = readRecord(key) ?? newRecord(identity, { projectRoot, checkpointRounds });
   /** @type {import("./lib/round.mjs").Prepared | null} */
   let prep = null;
   /** @type {{ root: string, cleanup: () => void } | null} */
@@ -198,7 +199,7 @@ async function cmdRun(v) {
     const context = await readContext(identity, prep.projectRoot, { baseSha: prep.baseSha });
     const contextTag = contextDigest(context);
     roundContext = context;
-    resetIfNewLoop(rec, prep.fingerprint, contextTag);
+    resetIfNewLoop(rec, prep.fingerprint, contextTag, checkpointRounds);
     if ((rec.status === "passed" || rec.status === "overridden") && rec.reviewedFingerprint === prep.fingerprint && rec.reviewedContext === contextTag) {
       clearMarker(key, identity);
       return out({ ...base, status: rec.status, round: rec.round, coveredScope: prep.coveredScope }, EXIT.PASS);
@@ -551,7 +552,7 @@ async function withLockedRecord(v, fn) {
   const key = identityKey(identity);
   const lock = acquireLock(key, SESSION);
   try {
-    const rec = readRecord(key) ?? newRecord(identity, { projectRoot });
+    const rec = readRecord(key) ?? newRecord(identity, { projectRoot, checkpointRounds: checkpointRoundsOf(readConfig().config) });
     return await fn(rec, key, identity, projectRoot);
   } finally {
     lock.release();
