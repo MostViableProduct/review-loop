@@ -271,6 +271,21 @@ test("reuse declined (no_binding): an overridden record that still carries a bin
   assert.equal(reuseEvents().length, 0, "reuse is not even considered for a record that is not passed");
 });
 
+test("reuse declined (no_binding): an accepted record reviews again", () => {
+  const { repo, key } = prFixture();
+  passFirstRound(key);
+  rebase(repo);
+  const rec = recordOf(key);
+  // The state applyDecision leaves for accept: overridden, binding cleared.
+  rec.status = "overridden";
+  rec.reviewedBinding = null;
+  fs.writeFileSync(recordFile(key), JSON.stringify(rec));
+  const r2 = cli(["run", "--key", key]);
+  assert.equal(r2.code, 0, r2.stdout + r2.stderr);
+  assert.equal(stubCalls().length, 2, "reviewed again");
+  assert.equal(reuseEvents().length, 0, "reuse is not even considered for a record that is not passed");
+});
+
 test("reuse declined (no_binding): a legacy record without a binding", () => {
   declined("no_binding", (repo, key) => {
     const rec = recordOf(key);
