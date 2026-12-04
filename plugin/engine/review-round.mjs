@@ -621,6 +621,7 @@ async function cmdOverride(v) {
     rec.status = "overridden";
     rec.reviewedFingerprint = fp;
     rec.reviewedContext = context;
+    rec.reviewedBinding = null;
     rec.awaiting = null;
     rec.meta = { ...(rec.meta ?? {}), override: { reason, at: new Date().toISOString() } };
     writeRecord(rec);

@@ -436,6 +436,25 @@ test("impl run reviews the working tree at the repo root; override is logged and
   assert.doesNotMatch(events, /SENTINEL_CONTENT_QX7|retry unbounded/, "events never carry file content or finding text");
 });
 
+test("state: skip-review override clears the binding", () => {
+  const repo = specRepo();
+  writeFile(repo, "src/a.ts", "export const a = 1;");
+  respond([finding("[Reliability] retry unbounded", "medium", "src/a.ts")]);
+  const r = cli(["run", "--kind", "impl", "--path", repo]);
+  assert.equal(r.code, 10);
+  const file = path.join(env.REVIEW_LOOP_STATE_DIR, "records", `${r.json.key}.json`);
+  const rec = JSON.parse(fs.readFileSync(file, "utf8"));
+  rec.status = "passed";
+  rec.reviewedBinding = { fingerprint: "an-older-fp", diff: "d".repeat(64), policy: "e".repeat(64) };
+  fs.writeFileSync(file, JSON.stringify(rec));
+
+  const o = cli(["override", "--key", r.json.key, "--reason", "user said skip review"]);
+  assert.equal(o.code, 0, o.stdout);
+  const after = JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.equal(after.status, "overridden");
+  assert.equal(after.reviewedBinding, null);
+});
+
 test("checkpoint at round 10 → decide 'more' → next checkpoint at 20", () => {
   const repo = specRepo();
   const spec = writeFile(repo, "docs/specs/feature.md", "x");
