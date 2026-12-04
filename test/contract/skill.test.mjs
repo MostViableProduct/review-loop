@@ -47,3 +47,8 @@ test("the spec's D5 describes the value page the engine serves: options in order
   for (const o of OPTIONS.diminishing_returns) assert.ok(d5.includes(`"${optionLabel("diminishing_returns", o)}"`), o);
   assert.ok(!d5.includes("(Recommended)") && !spec.includes("Accept (logged override) (Recommended)"), "the spec recommends no option on this page");
 });
+
+test("the skill tells the agent a passed result with reused: true needs no further action", () => {
+  assert.ok(SKILL.includes("`reused: true`"), "SKILL.md names the flag");
+  assert.ok(SKILL.includes("needs no further action"), "SKILL.md says nothing more is needed");
+});

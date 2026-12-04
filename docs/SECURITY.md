@@ -48,6 +48,30 @@ can't hold is percent-encoded: for base `release/1.x`, require `review-loop/rele
   under `default` and `balanced` Claude is stopped after each PR it creates. Install and sign in to `gh`
   (`brew install gh && gh auth login`) for automatic checks.
 
+## What a reused pass covers
+
+When a PR head changes (a rebase, an amend) and the diff is the same, `run` can reuse the earlier pass instead of
+paying for a new review. It posts the `review-loop/<base>` success status on the new head and logs one `round.reuse`
+event. A reused pass is bound to the PR diff's sha256, the review context, the review policy with the exact
+review-loop version, and a scored pass. Any change to one of them, and any record with no binding (a pass made
+before this feature), gets a normal review.
+
+A reused pass does not re-review code outside the diff, so a rebase can change what the reviewer would have read.
+A PR that is not rebased already stays cleared while the base tip moves, so reuse extends that boundary and does not
+create a new one; branch protection on `review-loop/<base>` and CI on the merge result remain the control for
+cross-file interaction.
+
+Not bound:
+
+- The Codex model and effort (effort is display-only today; the model is not an input to the pass bar).
+- Commit messages and head ancestry: a rebuilt branch with the same diff reuses the pass.
+- The loop's own state (disputes, waivers, finding classes), which a passed record cannot hold in a way that changes
+  what it is a pass of.
+- The Codex plugin pin, which is not consulted on reuse, so this change adds no re-pin page.
+
+An override or an accepted finding is never reused. When the fingerprint is unchanged, the existing early return
+applies and is unchanged.
+
 ## Outside the gated interfaces
 
 This list is quoted from the "Outside the gated interfaces" note in this repo's
