@@ -93,8 +93,12 @@ matters. A false decline costs one normal review; a false reuse would be a bypas
 `prDiffDigest(root, mergeBase, head, { maxBytes })` in `lib/git.mjs` returns the sha256 hex of the stdout of:
 
 ```
-git diff <mergeBase> <head> --binary --full-index --no-color --no-ext-diff --no-textconv --no-renames --
+git diff <mergeBase> <head> --binary --full-index --no-color --no-ext-diff --no-textconv --no-renames --ignore-submodules=none --submodule=short --
 ```
+
+`--ignore-submodules=none --submodule=short` make a changed submodule commit part of the digest even when
+`diff.ignoreSubmodules=all` is set, so a PR that moves a gitlink never matches a reviewed digest (pinned by the test
+"prDiffDigest: a gitlink change is never hidden by diff.ignoreSubmodules").
 
 `mergeBase` and `head` are full object ids (`/^[0-9a-f]{40}([0-9a-f]{24})?$/`, checked before the call; anything else
 returns `null`). The output is streamed through `streamHash` (nothing buffered) with `maxBytes` defaulting to
