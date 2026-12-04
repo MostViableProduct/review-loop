@@ -15,7 +15,8 @@ import {
   fetchExactRef,
   isAncestor,
   statusEntries,
-  assertPushDestination
+  assertPushDestination,
+  prDiffDigest
 } from "./git.mjs";
 import { ghBranchSha } from "./github.mjs";
 import { stateSubdir, readMarker, identityLabel } from "./state.mjs";
@@ -64,7 +65,7 @@ export class HumanNeeded extends Error {
 /**
  * @typedef {import("./state.mjs").Identity} Identity
  * @typedef {{ nothing: true } | { nothing: false, fingerprint: string, cwd: string, targetArgs: string[], label: string,
- *   instructions: string, coveredScope: string, projectRoot: string | null, baseSha?: string, cleanup: () => void }} Prepared
+ *   instructions: string, coveredScope: string, projectRoot: string | null, baseSha?: string, diffDigest?: string | null, cleanup: () => void }} Prepared
  */
 
 /**
@@ -212,6 +213,7 @@ async function prepareBranch(identity, key) {
   return {
     nothing: false,
     fingerprint: `${head}:${mb}`,
+    diffDigest: await prDiffDigest(root, mb, head, { maxBytes: testDiffMax() }),
     cwd: root,
     targetArgs: ["--base", mb],
     label: identityLabel(identity),
@@ -223,6 +225,13 @@ async function prepareBranch(identity, key) {
     coveredScope: `PR diff ${mb.slice(0, 12)}..${head.slice(0, 12)} (merge-base with ${identity.baseRepo}:${identity.baseBranch}@${baseSha.slice(0, 7)})`,
     cleanup: () => {}
   };
+}
+
+/** Test seam, gated like every other: shrinks the diff bound so a test reaches `digest_unavailable` without a huge file. */
+function testDiffMax() {
+  if (process.env.REVIEW_LOOP_TEST_SEAMS !== "1") return undefined;
+  const n = Number(process.env.REVIEW_LOOP_TEST_DIFF_MAX_BYTES);
+  return Number.isInteger(n) && n > 0 ? n : undefined;
 }
 
 /**

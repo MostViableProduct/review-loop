@@ -2,6 +2,7 @@
 import { PRESET_NAMES } from "./presets.mjs";
 import { DIMENSIONS, SEVERITIES } from "./scoring.mjs";
 import { LIKELIHOODS, IMPACTS, WHYS, ADVISORY_REPORT_CAP } from "./value.mjs";
+import { REUSE_WHY } from "./reuse.mjs";
 
 export const CLI_EXIT = Object.freeze({ ok: 0, user_action: 1, usage: 2, cancelled: 3, internal: 4 });
 
@@ -310,6 +311,7 @@ export const EVENT_CATALOG = Object.freeze({
   "round.decision": { sources: ["round"], data: { kind: oneOf(KINDS), option: oneOf(DECISION_OPTIONS), reason: oneOf(PAUSE_REASONS) } },
   "round.dispute": { sources: ["round"], data: { kind: oneOf(KINDS) } },
   "round.push": { sources: ["round"], data: {} },
+  "round.reuse": { sources: ["round"], data: { kind: oneOf(["pr"]), reused: int(0, 1), why: oneOf(["reused", ...REUSE_WHY]) } },
   "round.sweep": {
     sources: ["round"],
     data: {
