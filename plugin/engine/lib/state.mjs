@@ -132,6 +132,12 @@ function isLastFinding(f) {
   );
 }
 
+/** @param {unknown} b */
+function isBinding(b) {
+  const digest = (/** @type {unknown} */ s) => typeof s === "string" && /^[0-9a-f]{64}$/.test(s);
+  return isObject(b) && Object.keys(b).length === 3 && typeof b.fingerprint === "string" && digest(b.diff) && digest(b.policy);
+}
+
 /** @param {unknown} v */
 export function isRecord(v) {
   return (
@@ -158,6 +164,8 @@ export function isRecord(v) {
     isStrOrNull(v.reviewedFingerprint) &&
     // 1.1.0 fields: absent in a record 1.0.x wrote (hydrateRecord fills them), exact when present.
     (v.reviewedContext === undefined || v.reviewedContext === null || isContextTag(v.reviewedContext)) &&
+    // Additive PR-review-reuse field: absent in a record an older engine wrote.
+    (v.reviewedBinding === undefined || v.reviewedBinding === null || isBinding(v.reviewedBinding)) &&
     (v.sinceValue === undefined || isCount(v.sinceValue)) &&
     (v.classes === undefined || isClasses(v.classes)) &&
     (v.lastFindings === undefined || (Array.isArray(v.lastFindings) && v.lastFindings.every(isLastFinding))) &&
@@ -205,6 +213,7 @@ export function newRecord(identity, meta = {}) {
     fingerprint: null,
     reviewedFingerprint: null,
     reviewedContext: /** @type {string | null} */ (null),
+    reviewedBinding: /** @type {null | { fingerprint: string, diff: string, policy: string }} */ (null),
     history: [],
     disputes: [],
     waivers: [],
@@ -246,6 +255,7 @@ export function readRecord(key) {
 export function hydrateRecord(rec) {
   rec.sinceValue ??= 0;
   rec.classes ??= [];
+  rec.reviewedBinding ??= null;
   // Identity holds no project root; meta says whether there was a project (and so a "default" context) at all.
   if (rec.reviewedContext === undefined) rec.reviewedContext = typeof rec.meta.projectRoot === "string" ? "default" : "none";
   // A 1.0.x finding was blocking under 1.0.x rules, and carried no class.
