@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { newRecord, hydrateRecord, isRecord } from "../../plugin/engine/lib/state.mjs";
 import { applyRoundResult, applyDecision, resetIfNewLoop, awaitHuman } from "../../plugin/engine/lib/policy.mjs";
 import { scoreFindings } from "../../plugin/engine/lib/scoring.mjs";
+import { REUSE_WHY, BINDING_FIELDS, isReuseCandidate, decideReuse, carryForward } from "../../plugin/engine/lib/reuse.mjs";
 
 const PR = { kind: "branch", baseRepo: "o/r", baseBranch: "main", headRepo: "o/r", headBranch: "feat" };
 const D = "d".repeat(64);
@@ -73,4 +74,87 @@ test("state: accept and override clear the binding; resetIfNewLoop clears it", (
   assert.notEqual(rec.reviewedBinding, null, "control");
   assert.equal(resetIfNewLoop(rec, "other-fp", "default"), true);
   assert.equal(rec.reviewedBinding, null);
+});
+
+const reusable = () => ({
+  rec: { ...newRecord(PR), status: "passed", reviewedFingerprint: "old", reviewedContext: "ctxA", reviewedBinding: { fingerprint: "old", diff: D, policy: P } },
+  current: { fingerprint: "new", diff: D, context: "ctxA", policy: P }
+});
+
+test("decide: the reuse row and one row per REUSE_WHY value", () => {
+  const covered = [];
+  const base = reusable();
+  assert.deepEqual(decideReuse(base.rec, base.current), { reuse: true });
+
+  const declines = [
+    ["no_binding", (r) => { r.rec.status = "needs_fixes"; }],
+    ["no_binding", (r) => { r.rec.reviewedBinding = null; }],
+    ["no_binding", (r) => { r.rec.reviewedBinding.fingerprint = "x"; }],
+    ["digest_unavailable", (r) => { r.current.diff = null; }],
+    ["diff_changed", (r) => { r.current.diff = "a".repeat(64); }],
+    ["context_changed", (r) => { r.current.context = "ctxB"; }],
+    ["policy_changed", (r) => { r.current.policy = "a".repeat(64); }]
+  ];
+  for (const [why, mutate] of declines) {
+    const r = reusable();
+    mutate(r);
+    assert.deepEqual(decideReuse(r.rec, r.current), { reuse: false, why }, why);
+    covered.push(why);
+  }
+  assert.deepEqual(new Set(covered), new Set(REUSE_WHY));
+});
+
+test("decide: the first failing check names the reason", () => {
+  const r = reusable();
+  r.rec.reviewedBinding = null;
+  r.current.diff = null;
+  assert.equal(decideReuse(r.rec, r.current).why, "no_binding");
+  const s = reusable();
+  s.current.diff = null;
+  s.current.context = "ctxB";
+  assert.equal(decideReuse(s.rec, s.current).why, "digest_unavailable");
+  const t = reusable();
+  t.current.diff = "a".repeat(64);
+  t.current.context = "ctxB";
+  t.current.policy = "a".repeat(64);
+  assert.equal(decideReuse(t.rec, t.current).why, "diff_changed");
+  const u = reusable();
+  u.current.context = "ctxB";
+  u.current.policy = "a".repeat(64);
+  assert.equal(decideReuse(u.rec, u.current).why, "context_changed");
+});
+
+test("decide: every BINDING_FIELDS field, changed alone, declines", () => {
+  const map = { diff: "diff_changed", policy: "policy_changed" };
+  assert.deepEqual(Object.keys(map).sort(), [...BINDING_FIELDS].sort());
+  for (const field of BINDING_FIELDS) {
+    const { rec, current } = reusable();
+    current[field] = "a".repeat(64);
+    assert.deepEqual(decideReuse(rec, current), { reuse: false, why: map[field] }, field);
+  }
+});
+
+test("decide: isReuseCandidate needs a branch identity, status passed and a different fingerprint", () => {
+  const rec = { status: "passed", reviewedFingerprint: "old" };
+  assert.equal(isReuseCandidate(PR, rec, "new"), true);
+  assert.equal(isReuseCandidate({ kind: "spec" }, rec, "new"), false);
+  assert.equal(isReuseCandidate(PR, { ...rec, status: "overridden" }, "new"), false);
+  assert.equal(isReuseCandidate(PR, rec, "old"), false);
+});
+
+test("decide: carryForward re-binds the fingerprints and keeps diff, policy, context, round and history", () => {
+  const { rec } = reusable();
+  rec.fingerprint = "old";
+  rec.round = 3;
+  rec.history = [{ round: 1 }];
+  const before = JSON.parse(JSON.stringify(rec));
+  carryForward(rec, "new");
+  assert.equal(rec.reviewedFingerprint, "new");
+  assert.equal(rec.fingerprint, "new");
+  assert.deepEqual(rec.reviewedBinding, { fingerprint: "new", diff: D, policy: P });
+  assert.equal(rec.reviewedContext, "ctxA");
+  assert.equal(rec.round, before.round);
+  assert.deepEqual(rec.history, before.history);
+  assert.equal(rec.status, "passed");
+  assert.throws(() => carryForward({ ...rec, reviewedBinding: null }, "n"), /carryForward needs a binding/);
 });
