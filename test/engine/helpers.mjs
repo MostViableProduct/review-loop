@@ -126,3 +126,37 @@ export function crissCrossRepo() {
   const x2 = g(repo, "rev-parse", "HEAD");
   return { repo, x: x2, y: y2 };
 }
+
+const REAL_BASE = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "fixtures", "fake-codex-plugin");
+
+/**
+ * A copy of the fixture Codex plugin whose companion is a stub that logs to STUB_LOG and prints STUB_OUT. The usage line
+ * is read from the source fixture through the guarded reader, so a swapped-in link is refused before anything is copied.
+ * @param {string} [realBase]
+ * @returns {string} the plugin base dir (point REVIEW_LOOP_PLUGIN_BASE at it)
+ */
+export function makeStubPlugin(realBase = REAL_BASE) {
+  const version = fs.readdirSync(realBase).filter((n) => /^\d+\.\d+\.\d+$/.test(n)).sort().pop() ?? "";
+  const usage = readFixture(realBase, version, "scripts", "codex-companion.mjs")
+    .split("\n")
+    .find((l) => l.includes("codex-companion.mjs adversarial-review ["))
+    ?.replace(/^\s*"|",?\s*$/g, "");
+  const base = tmpDir("rl-e2e-plugin-");
+  const root = path.join(base, version);
+  fs.cpSync(path.join(realBase, version), root, { recursive: true });
+  fs.writeFileSync(
+    path.join(root, "scripts", "codex-companion.mjs"),
+    `import fs from "node:fs"; import path from "node:path";
+const args = process.argv.slice(2);
+if (args[0] === "help") { console.log("Usage:\\n  ${usage}"); } else {
+const rel = fs.readdirSync(process.cwd(), { recursive: true }).find((p) => !String(p).startsWith(".git") && fs.lstatSync(path.join(process.cwd(), String(p))).isFile());
+const st = rel ? fs.lstatSync(path.join(process.cwd(), String(rel))) : null;
+fs.appendFileSync(process.env.STUB_LOG, JSON.stringify({ args, cwd: process.cwd(), script: process.argv[1], firstFile: rel ? String(rel) : null, isSymlink: st ? st.isSymbolicLink() : null }) + "\\n");
+process.stdout.write(fs.readFileSync(process.env.STUB_OUT, "utf8"));
+if (process.env.STUB_ERR) process.stderr.write(process.env.STUB_ERR);
+process.exitCode = Number(process.env.STUB_EXIT ?? 0);
+}
+`
+  );
+  return base;
+}

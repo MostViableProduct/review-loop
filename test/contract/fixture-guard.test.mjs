@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { tmpDir, readFixture, recordFixture, listFixtures } from "../engine/helpers.mjs";
+import { tmpDir, readFixture, recordFixture, listFixtures, makeStubPlugin } from "../engine/helpers.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -116,4 +117,16 @@ test("fixture guard: the companion fixture, which tests hand to a child process,
     assert.match(src, /readFixture\(.*companion-1\.0\.6-signed-out\.json/, `${f} reads it through readFixture`);
     assert.doesNotMatch(src, /fs\.(readFileSync|copyFileSync)\(.*companion-1\.0\.6/, `${f} has no raw fs read of it`);
   }
+});
+
+test("fixture guard: makeStubPlugin refuses a symlinked companion fixture and copies nothing", () => {
+  const realBase = tmpDir("rl-realbase-");
+  const { file } = sentinel();
+  fs.mkdirSync(path.join(realBase, "1.0.0", "scripts"), { recursive: true });
+  fs.symlinkSync(file, path.join(realBase, "1.0.0", "scripts", "codex-companion.mjs"));
+  const before = new Set(fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith("rl-e2e-plugin-")));
+  assert.throws(() => makeStubPlugin(realBase), /symlinks are never followed/);
+  assert.equal(fs.readFileSync(file, "utf8"), "SENTINEL-SECRET", "the link's target is untouched");
+  const after = fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith("rl-e2e-plugin-") && !before.has(n));
+  assert.deepEqual(after, [], "no plugin copy was made");
 });
