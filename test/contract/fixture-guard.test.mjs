@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { tmpDir, readFixture, recordFixture, listFixtures, makeStubPlugin } from "../engine/helpers.mjs";
@@ -124,9 +123,19 @@ test("fixture guard: makeStubPlugin refuses a symlinked companion fixture and co
   const { file } = sentinel();
   fs.mkdirSync(path.join(realBase, "1.0.0", "scripts"), { recursive: true });
   fs.symlinkSync(file, path.join(realBase, "1.0.0", "scripts", "codex-companion.mjs"));
-  const before = new Set(fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith("rl-e2e-plugin-")));
-  assert.throws(() => makeStubPlugin(realBase), /symlinks are never followed/);
+  // A private temp dir: node --test runs files in parallel, and other files make rl-e2e-plugin-* dirs in the shared one.
+  const scope = tmpDir("rl-scope-");
+  const saved = process.env.TMPDIR;
+  process.env.TMPDIR = scope;
+  try {
+    const probe = tmpDir("rl-probe-");
+    assert.equal(path.dirname(probe), scope, "control: the helper's temp dirs land in the private scope");
+    fs.rmdirSync(probe);
+    assert.throws(() => makeStubPlugin(realBase), /symlinks are never followed/);
+  } finally {
+    if (saved === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = saved;
+  }
   assert.equal(fs.readFileSync(file, "utf8"), "SENTINEL-SECRET", "the link's target is untouched");
-  const after = fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith("rl-e2e-plugin-") && !before.has(n));
-  assert.deepEqual(after, [], "no plugin copy was made");
+  assert.deepEqual(fs.readdirSync(scope), [], "no plugin copy was made");
 });
