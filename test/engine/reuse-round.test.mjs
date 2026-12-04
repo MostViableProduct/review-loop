@@ -147,6 +147,13 @@ test("reuse: a rebased, force-pushed PR with an unchanged diff passes without ca
   assert.equal(posts.length, 2, "exactly one new status post");
   assert.ok(posts[1].includes(`repos/o/r/statuses/${newHead}`) && posts[1].includes("state=success"), JSON.stringify(posts[1]));
   assert.deepEqual(reuseEvents().map((e) => e.data), [{ kind: "pr", reused: 1, why: "reused" }]);
+  const rawLines = fs.readFileSync(stateFile("events.jsonl"), "utf8").split("\n").filter((l) => l.includes('"round.reuse"'));
+  assert.equal(rawLines.length, 1);
+  for (const line of rawLines) {
+    assert.doesNotMatch(line, /[0-9a-f]{40}/, "no sha or digest in the written line");
+    assert.doesNotMatch(line.replace('"schema":"review-loop.event/1"', ""), /\//, "no path in the written line (the schema id is the only slash an event carries)");
+    assert.ok(!line.includes(repo) && !line.includes(env.REVIEW_LOOP_STATE_DIR), "neither the repo nor the state dir");
+  }
   process.env.REVIEW_LOOP_STATE_DIR = env.REVIEW_LOOP_STATE_DIR;
   assert.equal(isClearedAt(PR, `${newHead}:${newBase}`, "default"), true);
 
@@ -154,6 +161,43 @@ test("reuse: a rebased, force-pushed PR with an unchanged diff passes without ca
   assert.equal(r3.code, 0, r3.stdout + r3.stderr);
   assert.equal(statusPosts().length, 2, "the equal-fingerprint early return posts nothing");
   assert.equal(reuseEvents().length, 1, "and logs no second round.reuse");
+  assert.equal(stubCalls().length, 1);
+});
+
+/** Gives the PR a real push remote: an ssh-form GitHub URL whose transport is a stub that serves a local bare repo. */
+function addPushRemote(/** @type {string} */ repo) {
+  const bare = path.join(tmpDir("rl-reuse-bare-"), "r.git");
+  g(path.dirname(bare), "init", "-q", "--bare", bare);
+  g(repo, "remote", "add", "origin", "git@github.com:o/r.git");
+  const bin = tmpDir("rl-reuse-ssh-");
+  fs.writeFileSync(
+    path.join(bin, "fake-ssh"),
+    `#!/bin/sh\nfor last; do :; done\ncase "$last" in\n  git-upload-pack*) exec git upload-pack ${JSON.stringify(bare)} ;;\n  git-receive-pack*) exec git receive-pack ${JSON.stringify(bare)} ;;\nesac\nexit 1\n`,
+    { mode: 0o755 }
+  );
+  env.GIT_SSH_COMMAND = path.join(bin, "fake-ssh");
+  env.GIT_SSH_VARIANT = "simple";
+  writeMarker(PR, { source: "test", projectRoot: repo, session: "s", extra: { headRemote: "origin" } });
+  return bare;
+}
+
+test("reuse: push succeeds on a reused record and re-posts the status on the new head", () => {
+  const { repo, key } = prFixture();
+  const bare = addPushRemote(repo);
+  passFirstRound(key);
+  rebase(repo);
+  const newHead = g(repo, "rev-parse", "HEAD");
+  const r2 = cli(["run", "--key", key]);
+  assert.equal(r2.json?.reused, true, r2.stdout + r2.stderr);
+  assert.equal(statusPosts().length, 2);
+
+  const pushed = cli(["push", "--key", key]);
+  assert.equal(pushed.code, 0, pushed.stdout + pushed.stderr);
+  assert.equal(pushed.json?.pushed?.head, newHead);
+  assert.equal(g(bare, "rev-parse", "refs/heads/feat"), newHead, "the remote has the re-bound head");
+  const posts = statusPosts();
+  assert.equal(posts.length, 3, "push re-posts the status");
+  assert.ok(posts[2].includes(`repos/o/r/statuses/${newHead}`) && posts[2].includes("state=success"), JSON.stringify(posts[2]));
   assert.equal(stubCalls().length, 1);
 });
 

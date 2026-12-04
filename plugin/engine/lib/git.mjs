@@ -481,7 +481,7 @@ export async function prDiffDigest(root, mergeBase, head, opts = {}) {
   try {
     const r = await streamHash(
       "git",
-      ["diff", mergeBase, head, "--binary", "--full-index", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--"],
+      ["diff", mergeBase, head, "--binary", "--full-index", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--ignore-submodules=none", "--submodule=short", "--"],
       { cwd: root, maxBytes: opts.maxBytes ?? LIMITS.diffBytes, timeoutMs: 60_000 }
     );
     return r.sha256;

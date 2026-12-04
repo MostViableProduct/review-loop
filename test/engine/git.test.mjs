@@ -687,6 +687,21 @@ test("prDiffDigest: a rename is a delete plus an add", async () => {
   assert.notEqual(await digestOf(repo), D1);
 });
 
+test("prDiffDigest: a gitlink change is never hidden by diff.ignoreSubmodules", async () => {
+  const repo = makePr();
+  const link = (/** @type {string} */ sha) => g(repo, "update-index", "--add", "--cacheinfo", `160000,${sha},sub`);
+  g(repo, "checkout", "-q", "main");
+  link("1".repeat(40));
+  g(repo, "commit", "-q", "-m", "gitlink on main");
+  g(repo, "checkout", "-q", "feat");
+  g(repo, "rebase", "-q", "main");
+  g(repo, "config", "diff.ignoreSubmodules", "all");
+  const before = await digestOf(repo);
+  link("2".repeat(40));
+  g(repo, "commit", "-q", "-m", "move the gitlink");
+  assert.notEqual(await digestOf(repo), before);
+});
+
 test("prDiffDigest: null for a malformed sha without spawning git, and null when the diff exceeds maxBytes", async () => {
   const repo = makePr();
   const { mb, head } = prIds(repo);
