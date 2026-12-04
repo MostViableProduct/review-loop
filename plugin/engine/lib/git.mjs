@@ -464,6 +464,33 @@ export async function mergeBaseValidity(root, head, base, deadlineAt) {
   return { ok: true, mergeBase: bases[0] };
 }
 
+const OBJECT_ID = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
+
+/**
+ * Digest of the exact two-dot diff `<mergeBase> <head>`: null when either id is malformed (nothing is spawned),
+ * the diff is over `maxBytes`, or git times out or fails.
+ * @param {string} root
+ * @param {string} mergeBase
+ * @param {string} head
+ * @param {{ maxBytes?: number }} [opts]
+ * @returns {Promise<string | null>}
+ */
+// Config or attribute drift between two rounds can only change the text, i.e. produce a mismatch: it fails closed.
+export async function prDiffDigest(root, mergeBase, head, opts = {}) {
+  if (!OBJECT_ID.test(mergeBase) || !OBJECT_ID.test(head)) return null;
+  try {
+    const r = await streamHash(
+      "git",
+      ["diff", mergeBase, head, "--binary", "--full-index", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--ignore-submodules=none", "--submodule=short", "--"],
+      { cwd: root, maxBytes: opts.maxBytes ?? LIMITS.diffBytes, timeoutMs: 60_000 }
+    );
+    return r.sha256;
+  } catch (e) {
+    if (e instanceof ReviewLoopError) return null;
+    throw e;
+  }
+}
+
 /**
  * Branch names reach git as argv (no shell), but a leading "-" would still be read as an option.
  * @param {string} root

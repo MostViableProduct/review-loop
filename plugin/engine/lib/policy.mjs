@@ -126,6 +126,7 @@ export function resetIfNewLoop(rec, fingerprint, context, rounds = DEFAULT_CHECK
       bestSumTenths: null,
       sinceImprovement: 0,
       sinceValue: 0,
+      reviewedBinding: null,
       history: [],
       disputes: [],
       waivers: [],
@@ -154,8 +155,9 @@ export function withoutWaived(findings, waivers) {
  * @param {{ pass: boolean, dimensions: Array<{ name: string, tenths: number }>, sum: number }} scored
  * @param {Array<{ title: string, file?: string | null, severity: string }>} findings the blocking findings, waivers removed
  * @param {string} fingerprint
- * @param {{ context: string, triage: import("./value.mjs").HistoryTriage }} meta the contextDigest the round was reviewed
- *   under, and its triage counts
+ * @param {{ context: string, triage: import("./value.mjs").HistoryTriage, diff?: string | null, policy?: string | null }} meta
+ *   the contextDigest the round was reviewed under, its triage counts, and the PR diff and policy digests a pass binds
+ *   (null or absent: nothing to bind)
  * @returns {number} exit code
  */
 export function applyRoundResult(rec, scored, findings, fingerprint, meta) {
@@ -184,6 +186,7 @@ export function applyRoundResult(rec, scored, findings, fingerprint, meta) {
     rec.status = "passed";
     rec.reviewedFingerprint = fingerprint;
     rec.reviewedContext = meta.context;
+    rec.reviewedBinding = meta.diff && meta.policy ? { fingerprint, diff: meta.diff, policy: meta.policy } : null;
     rec.awaiting = null;
     return EXIT.PASS;
   }
@@ -293,6 +296,7 @@ export function applyDecision(rec, option, currentFingerprint, currentContext) {
       rec.status = "overridden";
       rec.reviewedFingerprint = currentFingerprint;
       rec.reviewedContext = currentContext;
+      rec.reviewedBinding = null;
       break;
     case "stop":
       rec.status = "stopped";

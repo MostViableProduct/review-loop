@@ -107,6 +107,14 @@ test("docs/SECURITY.md states the marketplace is not pinned to a tag and branch 
   assert.ok(README.includes("[docs/SECURITY.md](docs/SECURITY.md)"), "the README links it");
 });
 
+test("docs/SECURITY.md states what a reused pass binds and what it does not", () => {
+  const flat = SECURITY.replace(/\s+/g, " ");
+  for (const s of [
+    "A reused pass is bound to the PR diff's sha256, the review context, the review policy with the exact review-loop version, and a scored pass.",
+    "A reused pass does not re-review code outside the diff, so a rebase can change what the reviewer would have read.",
+  ]) assert.ok(flat.includes(s), `SECURITY.md is missing: ${s}`);
+});
+
 test("docs/SECURITY.md quotes the repo CLAUDE.md 'Outside the gated interfaces' list verbatim", () => {
   const claude = fs.readFileSync("CLAUDE.md", "utf8").split("\n");
   const at = claude.findIndex((l) => l.startsWith("- Outside the gated interfaces"));

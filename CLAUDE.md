@@ -47,6 +47,8 @@ Enforced Codex adversarial review inside Claude Code, packaged as a Homebrew CLI
 | `cli/lib/selftest.mjs` | §10.4 | 23 |
 | `cli/fixtures/livecheck-doc.md` | the fixture doc the live check reviews | 18 |
 | `test/engine/*.test.mjs` | moved engine tests | 1 |
+| `plugin/engine/lib/reuse.mjs` | PR review reuse: `isReuseCandidate`, `decideReuse` (first failing check names `REUSE_WHY`), `carryForward`, `BINDING_FIELDS` | PR review reuse |
+| `test/engine/reuse.test.mjs`, `test/engine/reuse-round.test.mjs` | the pure decision tests and the production-path tests (the real `review-round.mjs run` against real git repos and a stub companion) | PR review reuse |
 | `test/cli/*.test.mjs`, `test/contract/*.test.mjs`, `test/fakes/` | new tests and fake executables | 15+ |
 | `scripts/content-gate.mjs`, `package.files.json` | §10.2 | 24 |
 | `scripts/gen-readme-tables.mjs` | the generated tables in `docs/TROUBLESHOOTING.md`, from the registry | 24 |
@@ -167,6 +169,13 @@ These are copied from the spec, and every task implicitly includes them.
   reported findings' classes, so an omitted class never makes a later finding `repeat_class`.
   `round.result` carries `advisory_shown`, `advisory_omitted` and `accepted_risk_distinct`, and `roundResultProblems`
   checks the partition exactly.
+- **PR review reuse (spec `docs/superpowers/specs/2026-12-03-pr-review-reuse-design.md`).** A passed PR (`branch`) record is reused when the head changed but the review's inputs did not, so a rebase costs no Codex run.
+  - The binding is `rec.reviewedBinding {fingerprint, diff, policy}` (`diff` = `prDiffDigest`, `policy` = `reusePolicyDigest()`, which includes the exact `PACKAGE_VERSION`); the context is the existing `reviewedContext`. `decideReuse` also requires `binding.fingerprint === reviewedFingerprint`, and a status of `passed`, so `overridden` and accepted records never reuse (no binding).
+  - **Order gotcha:** `cmdRun` decides reuse BEFORE `resetIfNewLoop`, which turns a terminal record with a new fingerprint into `pending` and would hide the pass. `carryForward` moves the fingerprints to the new head, and the success status is posted on the NEW head.
+  - `reviewedBinding` is set only by a scored pass (`applyRoundResult`) and cleared to `null` by `applyDecision` (accept and override), `cmdOverride` (skip review) and `resetIfNewLoop`. Any extension of `reviewedBinding` must keep the three-key shape readable by older engines' `isRecord` (an older engine rejects an unknown key and quarantines the record), so add a new top-level optional field or bump the record handling, never a fourth key inside the binding.
+  - Reuse is silent about the plugin pin: the pin is not consulted on reuse and this change adds no re-pin page.
+  - `round.reuse` carries `kind` (`pr`), `reused` (0 or 1) and `why` (`reused` or a `REUSE_WHY` value), an enum and a flag only; the run JSON of a reused pass has `reused: true`.
+  - Pinned by `test/engine/reuse.test.mjs`, `test/engine/reuse-round.test.mjs` and sabotage rows `reuse-requires-diff`, `reuse-requires-context`, `reuse-requires-policy`, `reuse-passed-only`, `reuse-binding-fingerprint`, `reuse-status-new-head`, `reuse-before-reset`, `reuse-override-clears-binding`, `reuse-pass-records-binding`. The user-facing statement is `docs/SECURITY.md` "What a reused pass covers", pinned by `readme.test.mjs`.
 
 ## Deviations from the spec
 
@@ -284,7 +293,7 @@ These are copied from the spec, and every task implicitly includes them.
     `owner-marker-required`, `sweep-deadline`, `stop-honours-deadline`, `stop-orphan-recheck`,
     `sweep-stops-companion`. Test seams (all behind `REVIEW_LOOP_TEST_SEAMS=1`): `REVIEW_LOOP_TEST_KILL_NOOP`,
     `REVIEW_LOOP_TEST_LEADER_RECHECK`, `REVIEW_LOOP_TEST_RECHECK_DELAY_MS`, `REVIEW_LOOP_TEST_REAP_GAP_MS`, `REVIEW_LOOP_TEST_SWEEP_TICK`,
-    `REVIEW_LOOP_TEST_SWEEP_PART`, `REVIEW_LOOP_TEST_SNAPSHOT_AT_SECOND_START`. `recheck` can take up to a ps
+    `REVIEW_LOOP_TEST_SWEEP_PART`, `REVIEW_LOOP_TEST_SNAPSHOT_AT_SECOND_START`, `REVIEW_LOOP_TEST_DIFF_MAX_BYTES` (lowers the PR diff-digest size bound so a test can force `digest_unavailable`). `recheck` can take up to a ps
     timeout, so every signal with a deadline checks it again after the re-read (row
     `broker-sigterm-deadline-after-recheck`); the signal path's table reads check the budget again after the gap
     before each one (row `reap-gap-budget`).

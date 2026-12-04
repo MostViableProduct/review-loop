@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync, spawn } from "node:child_process";
 import { makeFakeBin } from "../fakes/fakebin.mjs";
-import { g, makeRepo, commitFile, writeFile, tmpDir, GIT_ENV, readFixture } from "./helpers.mjs";
+import { g, makeRepo, commitFile, writeFile, tmpDir, GIT_ENV, readFixture, makeStubPlugin } from "./helpers.mjs";
 import { classify } from "../../cli/lib/livecheck.mjs";
 import { identityKey } from "../../plugin/engine/lib/state.mjs";
 
@@ -16,7 +16,6 @@ const ROUND = path.join(HERE, "..", "..", "plugin", "engine", "review-round.mjs"
 const HOOK = path.join(HERE, "..", "..", "plugin", "engine", "review-gate-hook.mjs");
 /** @param {string} raw */
 const eventLines = (raw) => raw.trim().split("\n").map((l) => JSON.parse(l));
-const REAL_BASE = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "fixtures", "fake-codex-plugin");
 
 // The session hook prints a notice when the review-loop CLI is not on PATH; these tests assert the session output is silent.
 const cliBin = tmpDir("rl-e2e-cli-");
@@ -26,33 +25,6 @@ process.env.PATH = `${cliBin}:${process.env.PATH}`;
 let env;
 let stubOut;
 let stubLog;
-
-function setupStubPlugin() {
-  const base = tmpDir("rl-e2e-plugin-");
-  const version = fs.readdirSync(REAL_BASE).filter((n) => /^\d+\.\d+\.\d+$/.test(n)).sort().pop();
-  const root = path.join(base, version);
-  fs.cpSync(path.join(REAL_BASE, version), root, { recursive: true });
-  const usage = fs
-    .readFileSync(path.join(root, "scripts", "codex-companion.mjs"), "utf8")
-    .split("\n")
-    .find((l) => l.includes("codex-companion.mjs adversarial-review ["))
-    .replace(/^\s*"|",?\s*$/g, "");
-  fs.writeFileSync(
-    path.join(root, "scripts", "codex-companion.mjs"),
-    `import fs from "node:fs"; import path from "node:path";
-const args = process.argv.slice(2);
-if (args[0] === "help") { console.log("Usage:\\n  ${usage}"); } else {
-const rel = fs.readdirSync(process.cwd(), { recursive: true }).find((p) => !String(p).startsWith(".git") && fs.lstatSync(path.join(process.cwd(), String(p))).isFile());
-const st = rel ? fs.lstatSync(path.join(process.cwd(), String(rel))) : null;
-fs.appendFileSync(process.env.STUB_LOG, JSON.stringify({ args, cwd: process.cwd(), script: process.argv[1], firstFile: rel ? String(rel) : null, isSymlink: st ? st.isSymbolicLink() : null }) + "\\n");
-process.stdout.write(fs.readFileSync(process.env.STUB_OUT, "utf8"));
-if (process.env.STUB_ERR) process.stderr.write(process.env.STUB_ERR);
-process.exitCode = Number(process.env.STUB_EXIT ?? 0);
-}
-`
-  );
-  return base;
-}
 
 beforeEach(() => {
   const state = tmpDir("rl-e2e-state-");
@@ -64,7 +36,7 @@ beforeEach(() => {
     ...GIT_ENV,
     PATH: process.env.PATH,
     REVIEW_LOOP_STATE_DIR: state,
-    REVIEW_LOOP_PLUGIN_BASE: setupStubPlugin(),
+    REVIEW_LOOP_PLUGIN_BASE: makeStubPlugin(),
     REVIEW_LOOP_PIN_FILE: path.join(pinDir, "pin.json"),
     STUB_OUT: stubOut,
     STUB_LOG: stubLog,
@@ -434,6 +406,25 @@ test("impl run reviews the working tree at the repo root; override is logged and
   const events = fs.readFileSync(path.join(env.REVIEW_LOOP_STATE_DIR, "events.jsonl"), "utf8");
   assert.ok(eventLines(events).some((l) => l.event === "override" && l.data.action === "skip_review"));
   assert.doesNotMatch(events, /SENTINEL_CONTENT_QX7|retry unbounded/, "events never carry file content or finding text");
+});
+
+test("state: skip-review override clears the binding", () => {
+  const repo = specRepo();
+  writeFile(repo, "src/a.ts", "export const a = 1;");
+  respond([finding("[Reliability] retry unbounded", "medium", "src/a.ts")]);
+  const r = cli(["run", "--kind", "impl", "--path", repo]);
+  assert.equal(r.code, 10);
+  const file = path.join(env.REVIEW_LOOP_STATE_DIR, "records", `${r.json.key}.json`);
+  const rec = JSON.parse(fs.readFileSync(file, "utf8"));
+  rec.status = "passed";
+  rec.reviewedBinding = { fingerprint: "an-older-fp", diff: "d".repeat(64), policy: "e".repeat(64) };
+  fs.writeFileSync(file, JSON.stringify(rec));
+
+  const o = cli(["override", "--key", r.json.key, "--reason", "user said skip review"]);
+  assert.equal(o.code, 0, o.stdout);
+  const after = JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.equal(after.status, "overridden");
+  assert.equal(after.reviewedBinding, null);
 });
 
 test("checkpoint at round 10 → decide 'more' → next checkpoint at 20", () => {

@@ -34,7 +34,8 @@ import { repoRoot, headSha, implFingerprint, mergeBaseValidity, readArtifact } f
 import { pendingForSession, identityForTouchedPath } from "./lib/detect.mjs";
 import { ghBranchSha } from "./lib/github.mjs";
 import { readContext, contextDigest } from "./lib/context.mjs";
-import { postVerdict } from "./lib/status.mjs";
+import { postVerdict, reusePolicyDigest } from "./lib/status.mjs";
+import { isReuseCandidate, decideReuse, carryForward } from "./lib/reuse.mjs";
 
 const SESSION = process.env.CLAUDE_SESSION_ID ?? null;
 setLockEventSource("round");
@@ -160,6 +161,16 @@ async function postBranchStatus(identity, key, fingerprint, cwd, state, descript
   await postVerdict({ slug: identity.baseRepo, sha, baseBranch: identity.baseBranch, state, description, cwd, session: SESSION, key });
 }
 
+/**
+ * One `round.reuse` per consideration; a lost line is still said on stderr, like every other event here.
+ * @param {string} key @param {0 | 1} reused @param {string} why
+ */
+function reuseEvent(key, reused, why) {
+  if (!emitEvent({ source: "round", event: "round.reuse", code: "ok", artifact_key: key, session_id: SESSION, data: { kind: "pr", reused, why } })) {
+    process.stderr.write(`review-loop: event_write_failed ${JSON.stringify({ event: "round.reuse", code: "ok", artifact_key: key })}\n`);
+  }
+}
+
 /** @param {Record<string, string | boolean | undefined>} v */
 async function cmdRun(v) {
   const started = Date.now();
@@ -199,6 +210,20 @@ async function cmdRun(v) {
     const context = await readContext(identity, prep.projectRoot, { baseSha: prep.baseSha });
     const contextTag = contextDigest(context);
     roundContext = context;
+    const policy = reusePolicyDigest();
+    // Must run BEFORE resetIfNewLoop: it turns a terminal record with a new fingerprint into "pending", so a check after it never sees "passed".
+    if (isReuseCandidate(identity, rec, prep.fingerprint)) {
+      const verdict = decideReuse(rec, { fingerprint: prep.fingerprint, diff: prep.diffDigest ?? null, context: contextTag, policy });
+      if (verdict.reuse) {
+        carryForward(rec, prep.fingerprint);
+        writeRecord(rec);
+        await postBranchStatus(identity, key, prep.fingerprint, prep.projectRoot, "success", `review-loop passed vs ${identity.baseBranch} (diff unchanged since review)`);
+        reuseEvent(key, 1, "reused");
+        clearMarker(key, identity);
+        return out({ ...base, status: rec.status, round: rec.round, reused: true, coveredScope: prep.coveredScope }, EXIT.PASS);
+      }
+      reuseEvent(key, 0, verdict.why);
+    }
     resetIfNewLoop(rec, prep.fingerprint, contextTag, checkpointRounds);
     if ((rec.status === "passed" || rec.status === "overridden") && rec.reviewedFingerprint === prep.fingerprint && rec.reviewedContext === contextTag) {
       clearMarker(key, identity);
@@ -298,7 +323,7 @@ async function cmdRun(v) {
     const counts = triageCounts(rows);
     const report = selectReported(rows);
     const scored = scoreFindings(blocking);
-    const exit = applyRoundResult(rec, scored, blocking, prep.fingerprint, { context: contextTag, triage: counts.history });
+    const exit = applyRoundResult(rec, scored, blocking, prep.fingerprint, { context: contextTag, triage: counts.history, diff: prep.diffDigest ?? null, policy });
     rec.lastFindings = rows.map((r) => ({ title: r.finding.title, file: r.finding.file, severity: r.finding.severity, class: r.value ? classKey(r.dimension, r.value.class) : null, blocking: r.triage.blocking }));
     updateClasses(rec, report.reported.flatMap(({ row: r }) => (r.value ? [{ dimension: r.dimension, label: r.value.class }] : [])));
     rec.meta = { ...(rec.meta ?? {}), codex: { model: eff.model, effort: eff.effort, source: eff.source } };
@@ -621,6 +646,7 @@ async function cmdOverride(v) {
     rec.status = "overridden";
     rec.reviewedFingerprint = fp;
     rec.reviewedContext = context;
+    rec.reviewedBinding = null;
     rec.awaiting = null;
     rec.meta = { ...(rec.meta ?? {}), override: { reason, at: new Date().toISOString() } };
     writeRecord(rec);

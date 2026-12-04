@@ -13,7 +13,8 @@ import {
   fetchExactRef,
   parseGithubUrl,
   objectFormat,
-  readArtifact
+  readArtifact,
+  prDiffDigest
 } from "../../plugin/engine/lib/git.mjs";
 import { streamHash, streamLines } from "../../plugin/engine/lib/proc.mjs";
 import { g, makeRepo, commitFile, writeFile, crissCrossRepo, tmpDir, GIT_ENV } from "./helpers.mjs";
@@ -620,4 +621,91 @@ test("committedPaths: a commit made under another committer identity and date is
     env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "GitHub", GIT_COMMITTER_EMAIL: "noreply@github.com", GIT_AUTHOR_DATE: "2001-01-01T00:00:00Z", GIT_COMMITTER_DATE: "2001-01-01T00:00:00Z" }
   });
   assert.deepEqual(await committedPaths(repo, start), ["forged.md"]);
+});
+
+function makePr(aFirstLine = "a changed") {
+  const repo = makeRepo();
+  g(repo, "symbolic-ref", "HEAD", "refs/heads/main");
+  const body = (first) => `${first}\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9\nlast\n`;
+  commitFile(repo, "b.txt", "b\n");
+  commitFile(repo, "a.txt", body("a"));
+  g(repo, "checkout", "-q", "-b", "feat");
+  commitFile(repo, "a.txt", body(aFirstLine));
+  return repo;
+}
+const prIds = (repo) => ({ mb: g(repo, "merge-base", "main", "feat"), head: g(repo, "rev-parse", "feat") });
+const digestOf = (repo) => {
+  const { mb, head } = prIds(repo);
+  return prDiffDigest(repo, mb, head);
+};
+const rebaseOntoMain = (repo) => {
+  g(repo, "checkout", "-q", "feat");
+  g(repo, "rebase", "-q", "main");
+};
+
+test("prDiffDigest: identical across a rebase onto an unrelated base change; different when the PR changes", async () => {
+  const repo = makePr();
+  const D1 = await digestOf(repo);
+  assert.match(D1, /^[0-9a-f]{64}$/);
+  g(repo, "checkout", "-q", "main");
+  commitFile(repo, "c.txt", "c\n");
+  rebaseOntoMain(repo);
+  const D2 = await digestOf(repo);
+  assert.equal(D2, D1);
+  commitFile(repo, "b.txt", "b edited\n");
+  const D3 = await digestOf(repo);
+  assert.notEqual(D3, D1);
+});
+
+test("prDiffDigest: a whitespace-only edit, a mode-only change and a base change to a PR-touched file each change the digest", async () => {
+  const plain = await digestOf(makePr("a changed"));
+  assert.notEqual(await digestOf(makePr("a changed ")), plain, "whitespace");
+
+  const modeRepo = makePr();
+  g(modeRepo, "update-index", "--chmod=+x", "b.txt");
+  g(modeRepo, "commit", "-q", "-m", "mode");
+  assert.notEqual(await digestOf(modeRepo), plain, "mode");
+
+  const repo = makePr();
+  const before = await digestOf(repo);
+  g(repo, "checkout", "-q", "main");
+  commitFile(repo, "a.txt", fs.readFileSync(path.join(repo, "a.txt"), "utf8").replace("line9", "line9 base edit"));
+  rebaseOntoMain(repo);
+  assert.notEqual(await digestOf(repo), before, "base change to a PR-touched file");
+});
+
+test("prDiffDigest: a rename is a delete plus an add", async () => {
+  const repo = makePr();
+  g(repo, "mv", "b.txt", "d.txt");
+  g(repo, "commit", "-q", "-m", "rename");
+  const D1 = await digestOf(repo);
+  g(repo, "checkout", "-q", "main");
+  commitFile(repo, "c.txt", "c\n");
+  rebaseOntoMain(repo);
+  assert.equal(await digestOf(repo), D1);
+  commitFile(repo, "d.txt", "different content\n");
+  assert.notEqual(await digestOf(repo), D1);
+});
+
+test("prDiffDigest: a gitlink change is never hidden by diff.ignoreSubmodules", async () => {
+  const repo = makePr();
+  const link = (/** @type {string} */ sha) => g(repo, "update-index", "--add", "--cacheinfo", `160000,${sha},sub`);
+  g(repo, "checkout", "-q", "main");
+  link("1".repeat(40));
+  g(repo, "commit", "-q", "-m", "gitlink on main");
+  g(repo, "checkout", "-q", "feat");
+  g(repo, "rebase", "-q", "main");
+  g(repo, "config", "diff.ignoreSubmodules", "all");
+  const before = await digestOf(repo);
+  link("2".repeat(40));
+  g(repo, "commit", "-q", "-m", "move the gitlink");
+  assert.notEqual(await digestOf(repo), before);
+});
+
+test("prDiffDigest: null for a malformed sha without spawning git, and null when the diff exceeds maxBytes", async () => {
+  const repo = makePr();
+  const { mb, head } = prIds(repo);
+  assert.equal(await prDiffDigest(repo, "--output=x", head), null);
+  assert.equal(await prDiffDigest(repo, "nothex", head), null);
+  assert.equal(await prDiffDigest(repo, mb, head, { maxBytes: 1 }), null);
 });
