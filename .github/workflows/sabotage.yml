@@ -100,6 +100,10 @@ on:
       - "test/engine/fsutil.test.mjs"
       - "test/contract/sabotage-registry.test.mjs"
       - "test/contract/no-bare-exit.test.mjs"
+      - "plugin/engine/lib/reuse.mjs"
+      - "plugin/engine/lib/round.mjs"
+      - "test/engine/reuse.test.mjs"
+      - "test/engine/reuse-round.test.mjs"
   pull_request:
     paths:
       - "plugin/engine/lib/events.mjs"
@@ -190,6 +194,10 @@ on:
       - "cli/lib/livecheck.mjs"
       - "test/cli/livecheck.test.mjs"
       - "test/contract/fixture-guard.test.mjs"
+      - "plugin/engine/lib/reuse.mjs"
+      - "plugin/engine/lib/round.mjs"
+      - "test/engine/reuse.test.mjs"
+      - "test/engine/reuse-round.test.mjs"
 permissions:
   contents: read
 concurrency:
